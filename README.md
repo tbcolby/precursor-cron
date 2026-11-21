@@ -1,53 +1,60 @@
-# Cron Scheduler
+# Cron Explainer
 
-A cron expression parser and explorer for the [Precursor](https://precursor.dev) handheld, with field breakdown, human-readable descriptions, samples, and syntax reference on the 336x536 monochrome 1-bit display.
+A cron expression explainer and next-fire previewer for the [Precursor](https://precursor.dev) handheld. Type an expression, see what it means in English, field by field, and the next six times it would fire.
 
-## Features
+**It does not schedule or run anything.** There is no background job, no timer, no alarm and no notification: Xous gives apps no cron facility and this app does not build one. Use it to check a crontab line or to see what a schedule means. (Earlier versions were called "Cron Scheduler"; the name overstated it.)
 
-- **Cron parser** — Parses 5-field cron expressions (min hr day mon wday)
-- **Field breakdown** — Shows each field's parsed value
-- **Human descriptions** — Converts expressions to readable English
-- **Alias support** — @hourly, @daily, @weekly, @monthly, @yearly
-- **10 sample expressions** — Common scheduling patterns to browse and load
-- **Syntax reference** — Scrollable cheat sheet with ranges, steps, aliases
+Version 0.2. Not yet run on Renode or hardware: `capture.py` is written but unrun, and there are no screenshots yet.
 
-## Architecture
+## What it does
 
-- `cron.rs` — 5-field parser, CronExpr, describe(), aliases, samples, error handling
-- `app.rs` — 4-state machine (ExprInput → Parsed, Samples, Reference)
-- `ui.rs` — Expression input, parsed breakdown, sample browser, reference card
-- `main.rs` — Standard Xous event loop
+- Parses standard 5-field (Vixie/ISC) cron: `minute hour day-of-month month day-of-week`.
+- Each field takes lists (`1,15,30`), ranges (`9-17`), steps (`*/15`, `10-40/10`, `5/15`), and mixes of those (`0-5,30,45-50/5`).
+- Month and weekday names, any case: `jan`, `MON`, `mon-fri`. Weekday 7 is Sunday like 0.
+- Aliases `@yearly`, `@annually`, `@monthly`, `@weekly`, `@daily`, `@midnight`, `@hourly`. `@reboot` is rejected because it has no time.
+- English description that combines minute and hour (`30 9 * * *` is "At 09:30").
+- Day-of-month and day-of-week follow cron's real rule: if both are restricted (neither starts with `*`) a day matches when **either** matches, and the description says "OR". If one starts with `*`, both must match. So `0 0 13 * 5` is the 13th or any Friday.
+- Next six fire times, computed with correct month lengths and leap years (2100 is not a leap year; a `29 2` schedule skips from 2096 to 2104). An expression that can never fire (`0 0 31 2 *`) says so after searching 100 years.
+- 17 built-in samples and a scrollable syntax card. Every sample is checked by a test.
 
-## Controls
+## Where the time comes from
 
-| Key | Action |
-|-----|--------|
-| Type | Enter cron expression |
-| Enter | Parse expression |
-| S | Browse samples |
-| R | Syntax reference |
-| Up/Down | Scroll |
-| Left | Back |
-| Menu (∴) | Quit |
+"Next fires" start from the device's local clock (`llio` local time), re-read when you press Enter and whenever the app comes to the front. If the clock has not been set, the app says so and you can type a start time with F3 (`YYYY-MM-DD HH:MM`); a typed start also works to ask "what would this do on 2028-02-28". Leave the field empty and press Enter to go back to the clock. There are no time zones and no daylight-saving handling: times are minutes on whatever clock you give it.
 
----
+## Keys
 
-## Development
+| Screen | Keys |
+|---|---|
+| Expression | type; Left/Right move the cursor; Enter explain; F1 samples; F2 syntax; F3 clear; Backspace delete (on an empty field: quit); F4 quit |
+| Result | Backspace / Left / Enter edit; F1 samples; F2 syntax; F3 start time; F4 quit |
+| Start time | type digits, `-`, `:`; Enter set (empty: use clock); F3 clear; Backspace / F4 back |
+| Samples | Up/Down; Enter load and explain; Backspace / F4 back |
+| Syntax | Up/Down scroll; Backspace / F4 back |
 
-This app was developed using the methodology described in [xous-dev-toolkit](https://github.com/tbcolby/xous-dev-toolkit) — an LLM-assisted approach to Precursor app development on macOS ARM64.
+The `∴` menu key belongs to the OS and is not used.
 
----
+## Storage
+
+None. Nothing is saved, so there is nothing to reload when PDDB bases change. The expression is forgotten when the app is restarted.
+
+## Not supported
+
+`L`, `W`, `#`, `?`, a seconds or year field, and wrapping ranges such as `22-2` are rejected with a message rather than guessed. Systemd timers and Quartz syntax are different languages. Fire times are minute-resolution.
+
+## Layout
+
+- `core/` (`cron-core`): parser (`expr.rs`), next-fire (`next.rs`), descriptions (`describe.rs`), samples and syntax text, screen state machine (`app.rs`). No Xous dependencies; 54 host tests including a brute-force minute walk that cross-checks the skipping search.
+- `src/`: Xous shell on `precursor-appkit`.
+- `manifest-fragment.json`: the `cron` entry for `apps/manifest.json`.
+- `capture.py`: Renode capture sequence (unrun).
+
+## Build
+
+```bash
+xous-dev-toolkit/bin/integrate --xous-root ~/xous-core --grade precursor-cron
+cd precursor-cron/core && cargo test
+```
 
 ## Author
 
-Made by Tyler Colby — [Colby's Data Movers, LLC](https://colbysdatamovers.com)
-
-Contact: [tyler@colbysdatamovers.com](mailto:tyler@colbysdatamovers.com) | [GitHub Issues](https://github.com/tbcolby/precursor-cron/issues)
-
----
-
-## License
-
-Licensed under the Apache License, Version 2.0.
-
-See [LICENSE](LICENSE) for the full text.
+Made by Tyler Colby, [Colby's Data Movers, LLC](https://colbysdatamovers.com). Licensed under the Apache License 2.0; see [LICENSE](LICENSE).
