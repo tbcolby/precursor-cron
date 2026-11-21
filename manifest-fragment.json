@@ -1,0 +1,14 @@
+{
+    "cron": {
+        "context_name": "Cron Explainer",
+        "menu_name": {
+            "appmenu.cron": {
+                "en": "Cron Explainer",
+                "en-tts": "Cron Explainer",
+                "fr": "Cron Explainer",
+                "ja": "Cron Explainer",
+                "zh": "Cron Explainer"
+            }
+        }
+    }
+}
