@@ -101,6 +101,9 @@ impl fmt::Display for ParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ParseError::Empty => write!(f, "Type an expression"),
+            ParseError::WrongFieldCount(n) if *n > 5 => {
+                write!(f, "Need 5 fields (min hr day mon wday), got {n}. Leave off the command.")
+            }
             ParseError::WrongFieldCount(n) => write!(f, "Need 5 fields (min hr day mon wday), got {n}"),
             ParseError::Reboot => write!(f, "@reboot has no time to compute"),
             ParseError::UnknownAlias => write!(f, "Unknown @alias"),

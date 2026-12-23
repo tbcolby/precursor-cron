@@ -63,6 +63,25 @@ impl DateTime {
         }
     }
 
+    /// `Mon 2027-01-18 09:00`: a schedule is easier to check with the weekday.
+    pub fn with_weekday(&self) -> String { format!("{} {self}", crate::describe::day(self.cron_weekday())) }
+
+    /// Rough time from `earlier` to this: `in 3 min`, `in 2 h 14 min`, `in 9 days`.
+    pub fn wait_from(&self, earlier: DateTime) -> String {
+        let min = |t: &DateTime| t.date.to_days() * 1440 + t.hour as i64 * 60 + t.minute as i64;
+        let m = (min(self) - min(&earlier)).max(0);
+        match m {
+            0..=59 => format!("in {m} min"),
+            60..=1439 if m % 60 == 0 => format!("in {} h", m / 60),
+            60..=1439 => format!("in {} h {} min", m / 60, m % 60),
+            1440..=10079 => {
+                let (d, h) = (m / 1440, m % 1440 / 60);
+                format!("in {d} day{} {h} h", if d == 1 { "" } else { "s" })
+            }
+            _ => format!("in {} days", m / 1440),
+        }
+    }
+
     /// Weekday as cron numbers it: 0 = Sunday … 6 = Saturday.
     pub fn cron_weekday(&self) -> u8 { (self.date.weekday() + 1) % 7 }
 }

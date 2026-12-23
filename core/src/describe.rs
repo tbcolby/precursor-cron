@@ -9,8 +9,11 @@ pub enum Shape {
     Any,
     One(u8),
     Range(u8, u8),
-    /// Evenly spaced values (three or more), `start`, `start+step`, …
+    /// Evenly spaced values (three or more), `start`, `start+step`, … as far as
+    /// the field goes.
     Step { start: u8, step: u8 },
+    /// Evenly spaced, but stopping early: `0-30/10` is not `*/10`.
+    StepTo { start: u8, end: u8, step: u8 },
     List(Vec<u8>),
 }
 
@@ -29,8 +32,12 @@ pub fn shape(f: &Field) -> Shape {
         if step == 1 {
             return Shape::Range(v[0], v[v.len() - 1]);
         }
-        if v.len() >= 3 {
+        let end = v[v.len() - 1];
+        if v.len() >= 3 && end + step > f.max {
             return Shape::Step { start: v[0], step };
+        }
+        if v.len() >= 4 {
+            return Shape::StepTo { start: v[0], end, step };
         }
     }
     Shape::List(v)
@@ -40,7 +47,7 @@ const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Au
 const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 fn month(v: u8) -> &'static str { MONTHS.get(v.wrapping_sub(1) as usize).copied().unwrap_or("?") }
-fn day(v: u8) -> &'static str { DAYS.get(v as usize).copied().unwrap_or("?") }
+pub(crate) fn day(v: u8) -> &'static str { DAYS.get(v as usize).copied().unwrap_or("?") }
 
 fn join(items: &[String]) -> String { items.join(", ") }
 
@@ -48,42 +55,58 @@ fn list_with<F: Fn(u8) -> String>(v: &[u8], f: F) -> String {
     join(&v.iter().map(|&x| f(x)).collect::<Vec<_>>())
 }
 
+/// `:05, :20`
+fn minutes_list(v: &[u8]) -> String { list_with(v, |m| format!(":{m:02}")) }
+
+/// The minute field on its own.
+fn minute_phrase(m: &Shape) -> String {
+    match m {
+        Shape::Any => "Every minute".into(),
+        Shape::One(m) => format!("At :{m:02}"),
+        Shape::Range(a, b) => format!("Every minute from :{a:02} to :{b:02}"),
+        // Only a step that divides the hour keeps an even beat across hours.
+        Shape::Step { start: 0, step } if 60 % step == 0 => format!("Every {step} minutes"),
+        Shape::Step { start, step } if 60 % step == 0 && start < step => format!("Every {step} minutes from :{start:02}"),
+        Shape::Step { start, step } => {
+            let last = start + (59 - start) / step * step;
+            format!("Every {step} minutes from :{start:02} to :{last:02}")
+        }
+        Shape::StepTo { start, end, step } => format!("Every {step} minutes from :{start:02} to :{end:02}"),
+        Shape::List(v) => format!("At {}", minutes_list(v)),
+    }
+}
+
+/// The hour field, following a minute phrase. Empty for every hour.
+fn hour_phrase(e: &CronExpr) -> String {
+    match shape(&e.hour) {
+        Shape::Any => String::new(),
+        Shape::One(h) => format!(", {h:02}:00 to {h:02}:59"),
+        Shape::Range(a, b) => format!(", {a:02}:00 to {b:02}:59"),
+        _ => format!(", in hours {}", list_with(&e.hour.values(), |h| h.to_string())),
+    }
+}
+
 /// Describe the time of day (minute and hour fields together).
 fn time_phrase(e: &CronExpr) -> String {
     let (m, h) = (shape(&e.minute), shape(&e.hour));
     match (&m, &h) {
-        (Shape::Any, Shape::Any) => "Every minute".into(),
         (Shape::One(m), Shape::One(h)) => format!("At {h:02}:{m:02}"),
-        (Shape::One(m), Shape::Any) => {
-            if *m == 0 {
-                "Every hour, on the hour".into()
-            } else {
-                format!("At minute {m} of every hour")
-            }
-        }
-        (Shape::Step { start, step }, Shape::Any) => {
-            if *start == 0 {
-                format!("Every {step} minutes")
-            } else {
-                format!("Every {step} minutes from minute {start}")
-            }
-        }
-        (Shape::Any, Shape::One(h)) => format!("Every minute from {h:02}:00 to {h:02}:59"),
-        (Shape::One(m), Shape::Step { start, step }) => {
-            if *start == 0 {
-                format!("At :{m:02} every {step} hours")
-            } else {
-                format!("At :{m:02} every {step} hours from {start:02}:00")
-            }
+        (Shape::One(0), Shape::Any) => "Every hour, on the hour".into(),
+        (Shape::One(m), Shape::Any) => format!("At minute {m} of every hour"),
+        (Shape::One(m), Shape::Step { start: 0, step }) if 24 % step == 0 => format!("At :{m:02} every {step} hours"),
+        (Shape::One(m), Shape::Step { start, step }) if 24 % step == 0 && start < step => {
+            format!("At :{m:02} every {step} hours from {start:02}:{m:02}")
         }
         (Shape::One(m), Shape::Range(a, b)) => format!("At :{m:02} past each hour from {a:02}:00 to {b:02}:00"),
-        (Shape::One(m), Shape::List(hs)) => {
-            format!("At {}", list_with(hs, |h| format!("{h:02}:{m:02}")))
+        (Shape::One(m), _) => format!("At {}", list_with(&e.hour.values(), |h| format!("{h:02}:{m:02}"))),
+        (Shape::List(ms), Shape::One(h)) => format!("At {}", list_with(ms, |m| format!("{h:02}:{m:02}"))),
+        (Shape::List(_), Shape::Any) => format!("{} of every hour", minute_phrase(&m)),
+        (Shape::Any | Shape::Step { start: 0, .. }, Shape::One(_) | Shape::Range(..)) => {
+            // "Every 15 minutes from 09:00 to 17:59", unless "from" is taken.
+            let (minute, hour) = (minute_phrase(&m), hour_phrase(e));
+            if minute.contains("from") { minute + &hour } else { minute + " from" + hour.trim_start_matches(',') }
         }
-        (Shape::List(ms), Shape::One(h)) => {
-            format!("At {}", list_with(ms, |m| format!("{h:02}:{m:02}")))
-        }
-        _ => format!("Minutes {}; hours {}", field_text(&e.minute, &|v| v.to_string()), field_text(&e.hour, &|v| v.to_string())),
+        _ => minute_phrase(&m) + &hour_phrase(e),
     }
 }
 
@@ -100,6 +123,7 @@ pub fn field_text(f: &Field, name: &dyn Fn(u8) -> String) -> String {
                 format!("every {step} from {}", name(start))
             }
         }
+        Shape::StepTo { start, end, step } => format!("every {step} from {} to {}", name(start), name(end)),
         Shape::List(v) => join(&v.iter().map(|&x| name(x)).collect::<Vec<_>>()),
     }
 }
@@ -116,6 +140,7 @@ fn dom_phrase(f: &Field) -> Option<String> {
                 format!("every {step} days of the month from day {start}")
             }
         }
+        Shape::StepTo { start, end, step } => format!("every {step} days from day {start} to day {end} of the month"),
         Shape::List(v) => format!("on days {} of the month", list_with(&v, |x| x.to_string())),
     })
 }
@@ -125,8 +150,7 @@ fn dow_phrase(f: &Field) -> Option<String> {
         Shape::Any => return None,
         Shape::One(v) => format!("on {}", day(v)),
         Shape::Range(a, b) => format!("{}-{}", day(a), day(b)),
-        Shape::Step { start, step } => format!("every {step} days of the week from {}", day(start)),
-        Shape::List(v) => format!("on {}", list_with(&v, |x| day(x).to_string())),
+        _ => format!("on {}", list_with(&f.values(), |x| day(x).to_string())),
     })
 }
 
@@ -136,7 +160,7 @@ fn month_phrase(f: &Field) -> Option<String> {
         Shape::One(v) => format!("in {}", month(v)),
         Shape::Range(a, b) => format!("in {}-{}", month(a), month(b)),
         Shape::Step { start, step } => format!("every {step} months from {}", month(start)),
-        Shape::List(v) => format!("in {}", list_with(&v, |x| month(x).to_string())),
+        _ => format!("in {}", list_with(&f.values(), |x| month(x).to_string())),
     })
 }
 

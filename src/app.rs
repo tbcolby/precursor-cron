@@ -12,6 +12,16 @@ pub use precursor_appkit::keys::Key;
 
 const MARGIN: isize = 8;
 
+/// Which field is which, under the input line.
+const FIELDS: [&str; 6] = [
+    "* * * * *",
+    "| | | | +- weekday 0-7, sun-sat",
+    "| | | +--- month 1-12, jan-dec",
+    "| | +----- day 1-31",
+    "| +------- hour 0-23",
+    "+--------- minute 0-59",
+];
+
 pub struct App {
     screen: Screen,
     core: CronApp,
@@ -69,18 +79,24 @@ impl App {
         let top = self.screen.header("Cron Explainer");
         self.screen.footer("⏎ explain · F1 samples · F2 syntax · F3 clear · F4 quit");
         let mut y = self.line(top + 4, GlyphStyle::Regular, "Cron expression:");
-        y = self.line(y, GlyphStyle::Small, "min hour day month weekday, or @daily");
         let text = self.core.input.display_with_cursor('|');
         y = self.line(y + 8, GlyphStyle::Monospace, &text);
         if let Some(err) = &self.core.error {
             y = self.line(y + 8, GlyphStyle::Bold, err);
+        } else if let Some(meaning) = self.core.live() {
+            y = self.line(y + 8, GlyphStyle::Regular, &meaning);
         }
-        self.line(y + 12, GlyphStyle::Small, "Preview only: this app does not run or schedule anything.");
+        y += 14;
+        for row in FIELDS {
+            y = self.line(y, GlyphStyle::Monospace, row);
+        }
+        y = self.line(y + 10, GlyphStyle::Small, "Try 30 9 * * mon-fri, or 0 0 13 * 5, or press F1.");
+        self.line(y + 8, GlyphStyle::Small, "This app explains schedules. It doesn't run them.");
     }
 
     fn draw_result(&self) {
         let top = self.screen.header("Cron Explainer");
-        let bottom = self.screen.footer("⌫ edit · F1 samples · F2 syntax · F3 start time · F4 quit");
+        let bottom = self.screen.footer("Backspace edit · F1 samples · F3 start time · F4 quit");
         let Some(labels) = self.core.labels() else { return };
         let mut y = self.line(top + 2, GlyphStyle::Monospace, self.core.input.as_str());
         if let Some(desc) = self.core.description() {
@@ -97,15 +113,18 @@ impl App {
             }
             Some(start) => {
                 let origin = if self.core.custom_start.is_some() { "from (typed)" } else { "from (clock)" };
-                y = self.line(y, GlyphStyle::Bold, &format!("Next fires {origin} {start}"));
+                y = self.line(y, GlyphStyle::Bold, &format!("Next fires, {origin} {start}"));
                 if self.core.never_fires() {
                     y = self.line(y, GlyphStyle::Regular, "Never fires: no matching date in the next 100 years.");
+                }
+                if let Some(first) = self.core.fires.first() {
+                    y = self.line(y, GlyphStyle::Regular, &format!("First one {}.", first.wait_from(start)));
                 }
                 for t in &self.core.fires {
                     if y + 20 > bottom {
                         break;
                     }
-                    y = self.line(y, GlyphStyle::Monospace, &t.to_string());
+                    y = self.line(y, GlyphStyle::Monospace, &t.with_weekday());
                 }
             }
         }
@@ -124,14 +143,14 @@ impl App {
 
     fn draw_samples(&mut self) {
         let top = self.screen.header("Samples");
-        let bottom = self.screen.footer("↑↓ move · ⏎ load · ⌫ back");
+        let bottom = self.screen.footer("↑↓ move · ⏎ load · Backspace back");
         let labels: Vec<String> = SAMPLES.iter().map(|s| format!("{}  {}", s.label, s.expr)).collect();
         self.core.sample_rows = self.screen.list(top, bottom, &labels, &self.core.samples);
     }
 
     fn draw_reference(&mut self) {
         let top = self.screen.header("Syntax");
-        let bottom = self.screen.footer("↑↓ scroll · ⌫ back");
+        let bottom = self.screen.footer("↑↓ scroll · Backspace back");
         let h = self.screen.line_height(GlyphStyle::Monospace);
         self.core.ref_rows = ((bottom - top) / h).max(1) as usize;
         self.core.ref_scroll = self.core.ref_scroll.min(self.core.max_ref_scroll());

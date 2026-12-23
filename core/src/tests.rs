@@ -2,7 +2,7 @@ use crate::describe::{describe, shape, Shape};
 use crate::expr::{parse, ParseError, Which};
 use crate::next::DateTime;
 use crate::samples::{REFERENCE, SAMPLES};
-use crate::{Action, CronApp, Screen};
+use crate::{Action, CronApp, CronExpr, Screen};
 use precursor_appkit_core::date::Date;
 use precursor_appkit_core::keys::Key;
 
@@ -405,7 +405,7 @@ fn descriptions_combine_minute_and_hour() {
     assert_eq!(d("0 * * * *"), "Every hour, on the hour");
     assert_eq!(d("5 * * * *"), "At minute 5 of every hour");
     assert_eq!(d("*/15 * * * *"), "Every 15 minutes");
-    assert_eq!(d("*/15 9 * * *"), "Minutes every 15; hours 9");
+    assert_eq!(d("*/15 9 * * *"), "Every 15 minutes from 09:00 to 09:59");
     assert_eq!(d("0 */6 * * *"), "At :00 every 6 hours");
     assert_eq!(d("0 8,20 * * *"), "At 08:00, 20:00");
     assert_eq!(d("0,30 9 * * *"), "At 09:00, 09:30");
@@ -476,6 +476,16 @@ fn field_labels_text() {
 }
 
 // ---------- screens ----------
+
+#[test]
+fn the_meaning_shows_while_typing() {
+    let mut app = CronApp::new();
+    assert_eq!(app.live(), None);
+    type_str(&mut app, "0 9 * *");
+    assert_eq!(app.live(), None, "four fields are not a schedule yet");
+    type_str(&mut app, " 1");
+    assert_eq!(app.live().as_deref(), Some("At 09:00, on Mon"));
+}
 
 fn type_str(app: &mut CronApp, s: &str) {
     for c in s.chars() {
@@ -684,4 +694,66 @@ fn utf8_input_does_not_panic() {
     assert!(parse("1-é * * * *").is_err());
     assert!(parse("*/é * * * *").is_err());
     assert!(parse("0 0 * * 日曜").is_err());
+}
+
+// ---- playtest, December 2026 ----
+
+#[test]
+fn steps_that_stop_early_say_so() {
+    // These read "Every 10 minutes" and "every 2 hours from 08:00".
+    assert_eq!(d("0-30/10 * * * *"), "Every 10 minutes from :00 to :30");
+    assert_eq!(d("0 8-18/2 * * *"), "At 08:00, 10:00, 12:00, 14:00, 16:00, 18:00");
+    assert_eq!(d("0 0 * 1-6/2 *"), "At 00:00, in Jan, Mar, May");
+    assert_eq!(d("0 0 * * 1,3,5"), "At 00:00, on Mon, Wed, Fri");
+    // 56 to 00 is four minutes, not seven.
+    assert_eq!(d("*/7 * * * *"), "Every 7 minutes from :00 to :56");
+    assert_eq!(d("0 */5 * * *"), "At 00:00, 05:00, 10:00, 15:00, 20:00");
+}
+
+#[test]
+fn minute_and_hour_read_together() {
+    assert_eq!(d("*/15 9-17 * * 1-5"), "Every 15 minutes from 09:00 to 17:59, Mon-Fri");
+    assert_eq!(d("0,30 9-17 * * *"), "At :00, :30, 09:00 to 17:59");
+    assert_eq!(d("5/15 * * * *"), "Every 15 minutes from :05");
+    assert_eq!(d("0,45 * * * *"), "At :00, :45 of every hour");
+}
+
+/// No two different schedules may read the same.
+#[test]
+fn descriptions_are_unambiguous() {
+    use std::collections::HashMap;
+    let mut seen: HashMap<String, CronExpr> = HashMap::new();
+    let mut check = |text: String| {
+        let e = parse(&text).unwrap();
+        if let Some(old) = seen.insert(describe(&e), e.clone()) {
+            let same = (old.minute.mask, old.hour.mask, old.dom.mask) == (e.minute.mask, e.hour.mask, e.dom.mask);
+            assert!(same, "{} and {} both read {}", old.raw, e.raw, describe(&e));
+        }
+    };
+    for a in 0..60 {
+        for s in 1..31 {
+            for b in [a, (a + 3 * s).min(59), (a + 4 * s).min(59), 59] {
+                check(format!("{a}-{b}/{s} 3 * * *"));
+                check(format!("{a}-{b}/{s} * * * *"));
+                if b < 24 && s < 24 {
+                    check(format!("7 {a}-{b}/{s} * * *"));
+                    check(format!("*/5 {a}-{b}/{s} * * *"));
+                }
+                if (1..32).contains(&a) && b < 32 {
+                    check(format!("0 0 {a}-{b}/{s} * *"));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn fire_times_carry_their_weekday_and_wait() {
+    let t = DateTime::parse("2027-01-16 20:41").unwrap();
+    let next = parse("0 9 * * 1-5").unwrap().next_after(t).unwrap();
+    assert_eq!(next.with_weekday(), "Mon 2027-01-18 09:00");
+    assert_eq!(next.wait_from(t), "in 1 day 12 h");
+    let soon = parse("45 * * * *").unwrap().next_after(t).unwrap();
+    assert_eq!(soon.wait_from(t), "in 4 min");
+    assert_eq!(parse("0 1 * * *").unwrap().next_after(t).unwrap().wait_from(t), "in 4 h 19 min");
 }

@@ -15,6 +15,7 @@ Version 0.2. Not yet run on Renode or hardware: `capture.py` is written but unru
 - English description that combines minute and hour (`30 9 * * *` is "At 09:30").
 - Day-of-month and day-of-week follow cron's real rule: if both are restricted (neither starts with `*`) a day matches when **either** matches, and the description says "OR". If one starts with `*`, both must match. So `0 0 13 * 5` is the 13th or any Friday.
 - Next six fire times, computed with correct month lengths and leap years (2100 is not a leap year; a `29 2` schedule skips from 2096 to 2104). An expression that can never fire (`0 0 31 2 *`) says so after searching 100 years.
+- The meaning appears under the line as you type, and each fire time shows its weekday.
 - 17 built-in samples and a scrollable syntax card. Every sample is checked by a test.
 
 ## Where the time comes from
@@ -43,7 +44,7 @@ None. Nothing is saved, so there is nothing to reload when PDDB bases change. Th
 
 ## Layout
 
-- `core/` (`cron-core`): parser (`expr.rs`), next-fire (`next.rs`), descriptions (`describe.rs`), samples and syntax text, screen state machine (`app.rs`). No Xous dependencies; 54 host tests including a brute-force minute walk that cross-checks the skipping search.
+- `core/` (`cron-core`): parser (`expr.rs`), next-fire (`next.rs`), descriptions (`describe.rs`), samples and syntax text, screen state machine (`app.rs`). No Xous dependencies; 59 host tests including a brute-force minute walk that cross-checks the skipping search.
 - `src/`: Xous shell on `precursor-appkit`.
 - `manifest-fragment.json`: the `cron` entry for `apps/manifest.json`.
 - `capture.py`: Renode capture sequence (unrun).

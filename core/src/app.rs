@@ -80,6 +80,9 @@ impl CronApp {
     /// The time upcoming fires are computed from, if there is one.
     pub fn start(&self) -> Option<DateTime> { self.custom_start.or(self.now) }
 
+    /// What the text in the field means so far, once it is a whole expression.
+    pub fn live(&self) -> Option<String> { parse(self.input.as_str()).ok().as_ref().map(describe) }
+
     pub fn description(&self) -> Option<String> { self.parsed.as_ref().map(describe) }
 
     pub fn labels(&self) -> Option<[(&'static str, String); 5]> { self.parsed.as_ref().map(field_labels) }
