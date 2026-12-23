@@ -107,6 +107,14 @@ impl CronExpr {
         }
     }
 
+    /// The days of a month it fires on: bit 1 for the 1st.
+    pub fn days_in(&self, month: YearMonth) -> u32 {
+        if !self.month.contains(month.month) {
+            return 0;
+        }
+        (1..=month.days()).filter(|&day| self.day_matches(Date { day, ..month.first_day() })).fold(0, |bits, day| bits | 1 << day)
+    }
+
     /// Does this expression fire at exactly `t`?
     pub fn fires_at(&self, t: DateTime) -> bool {
         self.minute.contains(t.minute)

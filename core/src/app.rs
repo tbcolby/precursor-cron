@@ -5,12 +5,15 @@ use crate::describe::{describe, field_labels};
 use crate::expr::{parse, CronExpr};
 use crate::next::DateTime;
 use crate::samples::{REFERENCE, SAMPLES};
+use precursor_appkit_core::date::{YearMonth, MAX_YEAR, MIN_YEAR};
 use precursor_appkit_core::keys::Key;
 use precursor_appkit_core::layout::ListState;
 use precursor_appkit_core::text::TextField;
 
 /// How many upcoming fire times the result screen lists.
-pub const FIRES_SHOWN: usize = 6;
+pub const FIRES_SHOWN: usize = 5;
+/// What Enter explains when nothing is typed.
+pub const EXAMPLE: &str = "30 9 * * mon-fri";
 /// Longest expression accepted.
 pub const MAX_INPUT: usize = 60;
 
@@ -42,6 +45,8 @@ pub struct CronApp {
     pub start_input: TextField,
     pub start_error: Option<String>,
     pub fires: Vec<DateTime>,
+    /// The month the calendar shows; None for that of the first fire.
+    month: Option<YearMonth>,
     pub samples: ListState,
     pub sample_rows: usize,
     pub ref_scroll: usize,
@@ -64,6 +69,7 @@ impl CronApp {
             start_input: TextField::with_max(16),
             start_error: None,
             fires: Vec::new(),
+            month: None,
             samples: ListState::default(),
             sample_rows: 1,
             ref_scroll: 0,
@@ -87,7 +93,26 @@ impl CronApp {
 
     pub fn labels(&self) -> Option<[(&'static str, String); 5]> { self.parsed.as_ref().map(field_labels) }
 
+    /// The month on the calendar.
+    pub fn month(&self) -> Option<YearMonth> { self.month.or_else(|| self.fires.first().copied().or(self.start()).map(|t| t.date.year_month())) }
+
+    /// The next fire from now for the text so far, once it is a whole expression.
+    pub fn live_next(&self) -> Option<DateTime> { parse(self.input.as_str()).ok()?.next_after(self.start()?) }
+
+    /// Which of the five fields the cursor is in.
+    pub fn field_at_cursor(&self) -> Option<usize> {
+        let text: Vec<char> = self.input.as_str().chars().take(self.input.cursor()).collect();
+        if self.input.as_str().trim_start().starts_with('@') {
+            return None;
+        }
+        // A field is started by a character after a space.
+        let started = (0..text.len()).filter(|&i| text[i] != ' ' && (i == 0 || text[i - 1] == ' ')).count();
+        let between = text.last().is_none_or(|c| *c == ' ');
+        Some(started + between as usize - 1).filter(|&f| f < 5)
+    }
+
     pub fn recompute(&mut self) {
+        self.month = None;
         self.fires = match (&self.parsed, self.start()) {
             (Some(e), Some(s)) => e.next_n(s, FIRES_SHOWN),
             _ => Vec::new(),
@@ -98,6 +123,12 @@ impl CronApp {
     pub fn never_fires(&self) -> bool { self.parsed.is_some() && self.start().is_some() && self.fires.is_empty() }
 
     fn submit(&mut self, text: &str) {
+        let text = if text.trim().is_empty() {
+            self.input.set(EXAMPLE);
+            EXAMPLE
+        } else {
+            text
+        };
         match parse(text) {
             Ok(e) => {
                 self.parsed = Some(e);
@@ -156,7 +187,9 @@ impl CronApp {
     fn key_result(&mut self, key: Key) -> Action {
         match key {
             Key::F(4) => return Action::Leave,
-            Key::Backspace | Key::Left | Key::Enter => self.screen = Screen::Input,
+            Key::Backspace | Key::Enter => self.screen = Screen::Input,
+            Key::Left => self.month = self.month().map(|m| if m.year == MIN_YEAR && m.month == 1 { m } else { m.prev() }),
+            Key::Right => self.month = self.month().map(|m| if m.year == MAX_YEAR && m.month == 12 { m } else { m.next() }),
             Key::F(1) => self.screen = Screen::Samples,
             Key::F(2) => self.screen = Screen::Reference,
             Key::F(3) => {

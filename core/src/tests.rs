@@ -611,7 +611,7 @@ fn next_fires_use_the_clock() {
     app.set_now(Some(dt(2026, 11, 21, 10, 7)));
     type_str(&mut app, "*/15 * * * *");
     app.on_key(Key::Enter);
-    assert_eq!(app.fires.len(), 6);
+    assert_eq!(app.fires.len(), crate::app::FIRES_SHOWN);
     assert_eq!(app.fires[0], dt(2026, 11, 21, 10, 15));
     // The clock moves (app returns to foreground later): fires follow it.
     app.set_now(Some(dt(2026, 11, 21, 12, 1)));
@@ -756,4 +756,54 @@ fn fire_times_carry_their_weekday_and_wait() {
     let soon = parse("45 * * * *").unwrap().next_after(t).unwrap();
     assert_eq!(soon.wait_from(t), "in 4 min");
     assert_eq!(parse("0 1 * * *").unwrap().next_after(t).unwrap().wait_from(t), "in 4 h 19 min");
+}
+
+#[test]
+fn the_calendar_agrees_with_the_next_fires() {
+    use precursor_appkit_core::date::YearMonth;
+    for text in ["0 0 13 * 5", "30 9 * * mon-fri", "0 0 29 2 *", "*/7 3 */5 1-3 2", "0 0 31 * *", "0 0 31 2 *"] {
+        let e = parse(text).unwrap();
+        for (year, month) in [(2026, 2), (2026, 12), (2028, 2), (2100, 2), (2027, 3)] {
+            let ym = YearMonth::new(year, month).unwrap();
+            // Walk the fires of the month one by one.
+            let mut want = 0u32;
+            let mut t = DateTime { date: ym.first_day().add_days(-1), hour: 23, minute: 59 };
+            while let Some(n) = e.next_after(t).filter(|n| ym.contains(n.date)) {
+                want |= 1 << n.date.day;
+                t = n;
+            }
+            assert_eq!(e.days_in(ym), want, "{text} {year}-{month}");
+        }
+    }
+}
+
+#[test]
+fn the_calendar_turns_and_the_guide_follows_the_cursor() {
+    let mut app = CronApp::new();
+    app.set_now(DateTime::ymd_hm(2026, 12, 23, 9, 59));
+    let at = |app: &CronApp| app.month().map(|m| (m.year, m.month));
+    // Nothing typed: Enter explains an example.
+    app.on_key(Key::Enter);
+    assert_eq!((app.screen, app.input.as_str()), (Screen::Result, "30 9 * * mon-fri"));
+    assert_eq!(at(&app), Some((2026, 12)));
+    app.on_key(Key::Right);
+    assert_eq!(at(&app), Some((2027, 1)));
+    app.on_key(Key::Left);
+    app.on_key(Key::Left);
+    assert_eq!(at(&app), Some((2026, 11)));
+    app.on_key(Key::Backspace);
+    app.on_key(Key::F(3));
+    // The calendar opens where the first fire is.
+    let mut seen = Vec::new();
+    for c in "0 0 29 2 *".chars() {
+        seen.push(app.field_at_cursor());
+        app.on_key(Key::Char(c));
+    }
+    assert_eq!(seen, [0, 0, 1, 1, 2, 2, 2, 3, 3, 4].map(Some));
+    assert_eq!(app.live_next(), DateTime::ymd_hm(2028, 2, 29, 0, 0));
+    app.on_key(Key::Enter);
+    assert_eq!(at(&app), Some((2028, 2)));
+    app.on_key(Key::Backspace);
+    app.on_key(Key::Char(' '));
+    assert_eq!(app.field_at_cursor(), None, "there is no sixth field");
 }

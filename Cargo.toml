@@ -1,6 +1,6 @@
 [package]
 name = "cron"
-version = "0.2.0"
+version = "0.3.0"
 authors = ["Tyler Colby"]
 edition = "2021"
 description = "Cron expression explainer and next-fire preview for Precursor (does not schedule or run anything)"

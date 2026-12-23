@@ -1,10 +1,10 @@
 # Cron Explainer
 
-A cron expression explainer and next-fire previewer for the [Precursor](https://precursor.dev) handheld. Type an expression, see what it means in English, field by field, and the next six times it would fire.
+A cron expression explainer and next-fire previewer for the [Precursor](https://precursor.dev) handheld. Type an expression, see what it means in English, field by field, on the clock and on a calendar, and the next five times it would fire.
 
 **It does not schedule or run anything.** There is no background job, no timer, no alarm and no notification: Xous gives apps no cron facility and this app does not build one. Use it to check a crontab line or to see what a schedule means. (Earlier versions were called "Cron Scheduler"; the name overstated it.)
 
-Version 0.2. Not yet run on Renode or hardware: `capture.py` is written but unrun, and there are no screenshots yet.
+Version 0.3. Not tested on a real device; it was run on Xous in an emulator.
 
 ## What it does
 
@@ -14,8 +14,9 @@ Version 0.2. Not yet run on Renode or hardware: `capture.py` is written but unru
 - Aliases `@yearly`, `@annually`, `@monthly`, `@weekly`, `@daily`, `@midnight`, `@hourly`. `@reboot` is rejected because it has no time.
 - English description that combines minute and hour (`30 9 * * *` is "At 09:30").
 - Day-of-month and day-of-week follow cron's real rule: if both are restricted (neither starts with `*`) a day matches when **either** matches, and the description says "OR". If one starts with `*`, both must match. So `0 0 13 * 5` is the 13th or any Friday.
-- Next six fire times, computed with correct month lengths and leap years (2100 is not a leap year; a `29 2` schedule skips from 2096 to 2104). An expression that can never fire (`0 0 31 2 *`) says so after searching 100 years.
-- The meaning appears under the line as you type, and each fire time shows its weekday.
+- **The day** as a strip of 24 hours with a line at every minute it fires, and **the month** as a calendar with a box around every day it fires on; Left and Right turn the pages.
+- Next five fire times, computed with correct month lengths and leap years (2100 is not a leap year; a `29 2` schedule skips from 2096 to 2104). An expression that can never fire (`0 0 31 2 *`) says so after searching 100 years.
+- The meaning and the next fire appear under the line as you type, and a guide marks the field the cursor is in.
 - 17 built-in samples and a scrollable syntax card. Every sample is checked by a test.
 
 ## Where the time comes from
@@ -26,8 +27,8 @@ Version 0.2. Not yet run on Renode or hardware: `capture.py` is written but unru
 
 | Screen | Keys |
 |---|---|
-| Expression | type; Left/Right move the cursor; Enter explain; F1 samples; F2 syntax; F3 clear; Backspace delete (on an empty field: quit); F4 quit |
-| Result | Backspace / Left / Enter edit; F1 samples; F2 syntax; F3 start time; F4 quit |
+| Expression | type; Left/Right move the cursor; Enter explain (on an empty field: an example); F1 samples; F2 syntax; F3 clear; Backspace delete (on an empty field: quit); F4 quit |
+| Result | Left/Right turn the calendar; Backspace / Enter edit; F1 samples; F2 syntax; F3 start time; F4 quit |
 | Start time | type digits, `-`, `:`; Enter set (empty: use clock); F3 clear; Backspace / F4 back |
 | Samples | Up/Down; Enter load and explain; Backspace / F4 back |
 | Syntax | Up/Down scroll; Backspace / F4 back |
@@ -44,7 +45,7 @@ None. Nothing is saved, so there is nothing to reload when PDDB bases change. Th
 
 ## Layout
 
-- `core/` (`cron-core`): parser (`expr.rs`), next-fire (`next.rs`), descriptions (`describe.rs`), samples and syntax text, screen state machine (`app.rs`). No Xous dependencies; 59 host tests including a brute-force minute walk that cross-checks the skipping search.
+- `core/` (`cron-core`): parser (`expr.rs`), next-fire (`next.rs`), descriptions (`describe.rs`), samples and syntax text, screen state machine (`app.rs`). No Xous dependencies; 61 host tests including a brute-force minute walk that cross-checks the skipping search.
 - `src/`: Xous shell on `precursor-appkit`.
 - `manifest-fragment.json`: the `cron` entry for `apps/manifest.json`.
 - `capture.py`: Renode capture sequence (unrun).
